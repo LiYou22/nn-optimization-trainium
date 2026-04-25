@@ -22,7 +22,21 @@ def nki_transpose(in_tensor):
 
     out_tensor = nl.ndarray((o_rows, o_cols), dtype=in_tensor.dtype, buffer=nl.hbm)
 
-    # YOUR CODE HERE
+    # Tiling
+    pmax = nl.tile_size.pmax
+    for i in nl.affine_range(i_rows // pmax ):
+        for j in nl.affine_range(i_cols // pmax):
+            # Load
+            in_tile = nl.load(
+                in_tensor[i * pmax : (i+1) * pmax, j * pmax : (j+1) * pmax]
+            )
+            # Transpose
+            in_tile_T = nisa.nc_transpose(in_tile)
+            # Store
+            nl.store(
+                out_tensor[j * pmax : (j+1) * pmax, i * pmax : (i+1) * pmax], 
+                value = in_tile_T
+            )
 
     return out_tensor
 
@@ -45,7 +59,20 @@ def nki_bias_add_act(A, b, act='relu'):
     # Create an output tensor
     result = nl.ndarray((BATCH_SIZE, HIDDEN_SIZE), dtype=A.dtype, buffer=nl.hbm)
 
-    # YOUR CODE HERE
+    # Tiling
+    pmax = nl.tile_size.pmax
+    for i in nl.affine_range(BATCH_SIZE // pmax):
+        a_tile = nl.load(A[i * pmax : (i+1) * pmax, :])
+        b_tile = nl.load(b)
+        # Add a_tile and b_tile (broadcasted automatically) 
+        out = nl.add(a_tile, b_tile)
+        if act == 'relu':
+            out_activated = nl.maximum(out, 0)
+            nl.store(result[i * pmax : (i+1) * pmax, :], value = out_activated)
+        if act == 'softmax':
+            e_out = nl.exp(out - nl.max(out, axis=1))
+            out_activated = e_out / nl.sum(e_out, axis=1)
+            nl.store(result[i * pmax : (i+1) * pmax, :], value = out_activated)
 
     return result
 
@@ -120,7 +147,7 @@ def nki_predict(
   Returns:
       predictions: a 1D tensor of shape [BATCH_SIZE] with the predicted class for each input
   """
-  probs = # YOUR CODE HERE
+  # probs = # YOUR CODE HERE
   BATCH_SIZE, OUTPUT_SIZE = probs.shape
   predictions = nl.ndarray((BATCH_SIZE,), dtype=np.int32, buffer=nl.hbm)
 
