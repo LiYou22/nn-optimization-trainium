@@ -24,7 +24,7 @@ def nki_transpose(in_tensor):
 
     # Tiling
     pmax = nl.tile_size.pmax
-    for i in nl.affine_range(i_rows // pmax ):
+    for i in nl.affine_range(i_rows // pmax):
         for j in nl.affine_range(i_cols // pmax):
             # Load
             in_tile = nl.load(
@@ -112,10 +112,10 @@ def nki_forward(
     raise ValueError(f"Unsupported matmul kernel: {matmul_kernel}")
 
   # Layer 1
-  # YOUR CODE HERE  
+  a1 = nki_bias_add_act(nki_matmul(nki_transpose(X), W1), b1, act="relu")
 
   # Layer 2 (output)
-  # YOUR CODE HERE
+  probs = nki_bias_add_act(nki_matmul(nki_transpose(a1), W2), b2, act="softmax")
 
   return probs
 
@@ -147,10 +147,15 @@ def nki_predict(
   Returns:
       predictions: a 1D tensor of shape [BATCH_SIZE] with the predicted class for each input
   """
-  # probs = # YOUR CODE HERE
+  probs = nki_forward(X, W1, b1, W2, b2, matmul_kernel)
   BATCH_SIZE, OUTPUT_SIZE = probs.shape
   predictions = nl.ndarray((BATCH_SIZE,), dtype=np.int32, buffer=nl.hbm)
 
-  # YOUR CODE HERE
+  pmax = nl.tile_size.pmax
+  for i in nl.affine_range(BATCH_SIZE // pmax):
+    probs_tile = nl.load(probs[i * pmax : (i+1) * pmax, :])
+    max_val = nisa.max8(src=probs_tile)
+    max_idx = nisa.nc_find_index8(data=probs_tile, vals=max_val)
+    nl.store(predictions[i * pmax : (i+1) * pmax], value = max_idx[:, 0])
 
   return predictions
